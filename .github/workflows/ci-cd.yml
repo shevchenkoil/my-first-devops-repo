@@ -1,0 +1,97 @@
+name: Automated Docker Compose CI/CD
+
+on:
+  push:
+    branches: [ master ]
+  workflow_dispatch:
+
+env:
+  COMPOSE_PROJECT_NAME: practice_stack
+
+jobs:
+  build-deploy-verify:
+    runs-on: self-hosted
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Generate .env from GitHub Secrets
+        shell: pwsh
+        run: |
+          @"
+          DB_HOST=${{ secrets.DB_HOST }}
+          DB_PORT=${{ secrets.DB_PORT }}
+          DB_NAME=${{ secrets.DB_NAME }}
+          DB_USER=${{ secrets.DB_USER }}
+          DB_PASSWORD=${{ secrets.DB_PASSWORD }}
+          APP_PORT=${{ secrets.APP_PORT }}
+          COMPOSE_PROJECT_NAME=${{ env.COMPOSE_PROJECT_NAME }}
+          "@ | Out-File -FilePath .env -Encoding utf8
+          Get-Content .env | ForEach-Object { $_ -replace '=.*', '=***HIDDEN***' }
+
+      - name: Start Docker Compose stack
+        shell: pwsh
+        run: |
+          docker compose down -v
+          docker compose up -d
+          Start-Sleep -Seconds 25
+          docker compose ps
+
+      - name: Check running containers
+        shell: pwsh
+        run: |
+          $status = docker compose ps
+          if ($status -match "Up|running") {
+            Write-Host "Containers verified: UP"
+          } else {
+            docker compose logs
+            exit 1
+          }
+
+      - name: Execute integration tests
+        shell: pwsh
+        run: |
+          $port = "${{ secrets.APP_PORT }}"
+          $health = Invoke-WebRequest -Uri "http://localhost:$port/health" -UseBasicParsing
+          $api = Invoke-WebRequest -Uri "http://localhost:$port/api/data" -UseBasicParsing
+
+          $dbRows = (docker compose exec -T postgres-db psql -U ${{ secrets.DB_USER }} -d ${{ secrets.DB_NAME }} -t -c "SELECT COUNT(*) FROM items;").Trim()
+          $apiRows = (Invoke-RestMethod -Uri "http://localhost:$port/api/items/count").ToString().Trim()
+
+          Write-Host "PostgreSQL rows: $dbRows | API rows: $apiRows"
+
+          if ($dbRows -eq $apiRows -and $dbRows -ne "") {
+            Write-Host "Consistency check: OK"
+          } else {
+            Write-Host "Consistency check: FAILED"
+            exit 1
+          }
+
+          @"
+          # Automated Deployment Report
+          - Timestamp: $(Get-Date)
+          - Health & DB Check: Passed
+          - Database Count: $dbRows
+          - API Count: $apiRows
+          "@ | Out-File -FilePath test-report.md -Encoding utf8
+
+      - name: Collect logs and container state
+        if: always()
+        shell: pwsh
+        run: |
+          docker compose logs > containers.log
+          docker ps -a > docker-status.txt
+          docker images > docker-images.txt
+
+      - name: Upload workflow artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: practice-artifacts
+          path: |
+            .env
+            test-report.md
+            containers.log
+            docker-status.txt
+            docker-images.txt
