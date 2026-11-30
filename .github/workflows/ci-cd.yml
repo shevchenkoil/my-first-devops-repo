@@ -54,7 +54,24 @@ jobs:
         shell: powershell
         run: |
           $port = "${{ secrets.APP_PORT }}"
-          $health = Invoke-WebRequest -Uri "http://localhost:$port/health" -UseBasicParsing
+          $ready = $false
+          for ($i = 1; $i -le 12; $i++) {
+            try {
+              $health = Invoke-WebRequest -Uri "http://localhost:$port/health" -UseBasicParsing -TimeoutSec 3
+              if ($health.StatusCode -eq 200) {
+                $ready = $true
+                break
+              }
+            } catch {
+              Write-Host "Waiting for backend to start ($i/12)..."
+              Start-Sleep -Seconds 5
+            }
+          }
+          if (-not $ready) {
+            docker compose logs
+            exit 1
+          }
+
           $api = Invoke-WebRequest -Uri "http://localhost:$port/api/data" -UseBasicParsing
 
           $dbRows = (docker compose exec -T postgres-db psql -U ${{ secrets.DB_USER }} -d ${{ secrets.DB_NAME }} -t -c "SELECT COUNT(*) FROM items;").Trim()
@@ -76,6 +93,7 @@ jobs:
           - Database Count: $dbRows
           - API Count: $apiRows
           "@ | Out-File -FilePath test-report.md -Encoding utf8
+
 
       - name: Collect logs and container state
         if: always()
