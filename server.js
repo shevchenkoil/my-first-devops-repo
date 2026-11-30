@@ -28,7 +28,7 @@ app.get('/api/data', async (req, res) => {
 app.get('/api/items/count', async (req, res) => {
   try {
     const result = await pool.query('SELECT COUNT(*) FROM items');
-    res.status(200).send(result.rows.count);
+    res.status(200).send(String(result.rows[0].count));
   } catch (err) {
     res.status(500).send('0');
   }
