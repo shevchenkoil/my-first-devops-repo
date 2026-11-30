@@ -17,7 +17,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Generate .env from GitHub Secrets
-        shell: pwsh
+        shell: powershell
         run: |
           @"
           DB_HOST=${{ secrets.DB_HOST }}
@@ -31,15 +31,15 @@ jobs:
           Get-Content .env | ForEach-Object { $_ -replace '=.*', '=***HIDDEN***' }
 
       - name: Start Docker Compose stack
-        shell: pwsh
+        shell: powershell
         run: |
           docker compose down -v
           docker compose up -d
-          Start-Sleep -Seconds 25
+          Start-Sleep -Seconds 35
           docker compose ps
 
       - name: Check running containers
-        shell: pwsh
+        shell: powershell
         run: |
           $status = docker compose ps
           if ($status -match "Up|running") {
@@ -50,7 +50,7 @@ jobs:
           }
 
       - name: Execute integration tests
-        shell: pwsh
+        shell: powershell
         run: |
           $port = "${{ secrets.APP_PORT }}"
           $health = Invoke-WebRequest -Uri "http://localhost:$port/health" -UseBasicParsing
@@ -78,7 +78,7 @@ jobs:
 
       - name: Collect logs and container state
         if: always()
-        shell: pwsh
+        shell: powershell
         run: |
           docker compose logs > containers.log
           docker ps -a > docker-status.txt
