@@ -1,0 +1,26 @@
+groups:
+  - name: containers
+    rules:
+      - alert: MonitoringTargetDown
+        expr: up == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Target {{ $labels.job }} ({{ $labels.instance }}) недоступен"
+
+      - alert: PostgresDown
+        expr: pg_up == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "PostgreSQL недоступен"
+
+      - alert: PostgresManyConnections
+        expr: sum(pg_stat_database_numbackends) > 50
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Много подключений к PostgreSQL: {{ $value }}"
